@@ -3,6 +3,15 @@ extends Node2D
 const PLAYER_SCRIPT = preload("res://Scripts/player.gd")
 const JAMMY_SCRIPT = preload("res://Scripts/jammy_variant.gd")
 const PULSE_SCRIPT = preload("res://Scripts/pulse_shot.gd")
+const BACKGROUND_MUSIC = preload("res://Audio/SpennyWarsTheme.wav")
+const SOUND_BULLET_SHOT = preload("res://Audio/SfxBulletShot.wav")
+const SOUND_JAMMY_HIT = preload("res://Audio/SfxJammyHit.wav")
+const SOUND_JAMMY_DISSOLVE = preload("res://Audio/SfxJammyDissolve.wav")
+const SOUND_CASH_PICKUP = preload("res://Audio/SfxCashPickup.wav")
+const SOUND_SPENNY_DAMAGE = preload("res://Audio/SfxSpennyDamage.wav")
+const SOUND_LEVEL_UP = preload("res://Audio/SfxLevelUp.wav")
+const SOUND_EXTRACTION = preload("res://Audio/SfxExtraction.wav")
+const SOUND_GAME_OVER = preload("res://Audio/SfxGameOver.wav")
 const WORLD_SIZE := Vector2(3200.0, 2200.0)
 const PLAYER_START_POSITION := WORLD_SIZE / 2.0
 const OBJECTIVE_MIN_START_DISTANCE := 800.0
@@ -11,6 +20,7 @@ const CASH_AMOUNT := 1000
 const MAX_GEAR_LEVEL := 5
 const PLAYER_LEVELS_PER_GEAR := 10
 const MAX_PLAYER_LEVEL := MAX_GEAR_LEVEL * PLAYER_LEVELS_PER_GEAR
+const MAX_PLAYER_LEVEL_UPS_PER_GAME_LEVEL := 5
 const BASE_MAX_HEALTH := 100
 const MAX_HEALTH_PER_LEVEL := 10
 const CUDDLE_DAMAGE := 20
@@ -37,6 +47,7 @@ var jammies: Array[Node2D] = []
 var pulse_shots: Array[Node2D] = []
 var player: Node2D
 var world_camera: Camera2D
+var background_music: AudioStreamPlayer
 var bank_position := Vector2.ZERO
 var extraction_position := Vector2.ZERO
 var level_puddle_zones: Array[Vector4] = []
@@ -60,6 +71,7 @@ var cash_collected := 0
 var cash_balance := 0
 var experience := 0
 var player_level := 1
+var player_level_ups_this_game_level := 0
 var level_experience := 0
 var experience_to_next_level := 100
 var spawn_timer := 0.0
@@ -83,12 +95,36 @@ func _ready() -> void:
 	if not _randomize_objective_positions():
 		return
 	_build_interface()
+	_start_background_music()
 	_show_overlay(
 		"SpennyWars",
 		"Find the bank, collect £1,000, then locate the helicopter to extract. Puddles slow you down; floor spikes and Jammy cuddles reduce your health.",
 		"Start"
 	)
 	queue_redraw()
+
+
+func _start_background_music() -> void:
+	background_music = AudioStreamPlayer.new()
+	background_music.name = "BackgroundMusic"
+	background_music.stream = BACKGROUND_MUSIC
+	background_music.volume_db = -12.0
+	background_music.finished.connect(_restart_background_music)
+	add_child(background_music)
+	background_music.play()
+
+
+func _restart_background_music() -> void:
+	background_music.play()
+
+
+func _play_sound_effect(stream: AudioStream, volume_db: float = -10.0) -> void:
+	var effect_player := AudioStreamPlayer.new()
+	effect_player.stream = stream
+	effect_player.volume_db = volume_db
+	effect_player.finished.connect(effect_player.queue_free)
+	add_child(effect_player)
+	effect_player.play()
 
 
 func _process(delta: float) -> void:
@@ -118,7 +154,7 @@ func _process(delta: float) -> void:
 
 	shot_timer -= delta
 	if shot_timer <= 0.0 and (Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_key_pressed(KEY_SPACE)):
-		_fire_foam()
+		_fire_weapon()
 		shot_timer = _fire_interval_for_gear()
 
 	spawn_timer -= delta
@@ -301,7 +337,7 @@ func _build_interface() -> void:
 	help_label.offset_right = -20.0
 	help_label.offset_top = 18.0
 	help_label.offset_bottom = 78.0
-	help_label.text = "Move: WASD / arrows\nAim: mouse    Foam blaster: click / Space\nInteract: E\nPuddles slow; spikes hurt"
+	help_label.text = "Move: WASD / arrows\nAim: mouse    Fire bullets: click / Space\nInteract: E\nPuddles slow; spikes hurt"
 	help_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	help_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	help_label.add_theme_font_size_override("font_size", 14)
@@ -374,6 +410,7 @@ func _begin_level() -> void:
 		pulse.queue_free()
 	jammies.clear()
 	pulse_shots.clear()
+	player_level_ups_this_game_level = 0
 	player.position = PLAYER_START_POSITION
 	cash_collected = 0
 	spawn_timer = 0.8
@@ -487,6 +524,7 @@ func _try_objective_interaction() -> void:
 func _interact_with_objective() -> void:
 	if cash_collected == 0 and player.position.distance_to(bank_position) <= 78.0:
 		cash_collected = CASH_AMOUNT
+		_play_sound_effect(SOUND_CASH_PICKUP)
 		_update_score_label()
 		_update_objective_label()
 		queue_redraw()
@@ -510,6 +548,7 @@ func _update_objective_label() -> void:
 func _complete_level() -> void:
 	is_playing = false
 	level_complete = true
+	_play_sound_effect(SOUND_EXTRACTION)
 	var extracted_cash := cash_collected
 	cash_balance += extracted_cash
 	cash_collected = 0
@@ -533,7 +572,7 @@ func _format_money(amount: int) -> String:
 func _fire_interval_for_gear() -> float:
 	match player.gear_level:
 		2:
-			return 0.13
+			return 0.085
 		3:
 			return 0.16
 		4:
@@ -544,8 +583,9 @@ func _fire_interval_for_gear() -> float:
 			return 0.15
 
 
-func _fire_foam() -> void:
+func _fire_weapon() -> void:
 	var forward: Vector2 = player.aim_direction
+	_play_sound_effect(SOUND_BULLET_SHOT, -18.0)
 	match player.gear_level:
 		3:
 			_spawn_gear_projectile(forward.rotated(-0.12), -forward.orthogonal() * 5.0, 1.5, 600.0, 1.0, false)
@@ -648,11 +688,14 @@ func _check_collisions() -> void:
 
 			pulse.queue_free()
 			pulse_shots.remove_at(pulse_index)
-			jammy.take_foam_tag(pulse.damage)
-			if jammy.foam_health <= 0.0:
+			jammy.take_hit(pulse.damage)
+			if jammy.health <= 0.0:
+				_play_sound_effect(SOUND_JAMMY_DISSOLVE, -8.0)
 				jammy.send_home()
 				score += 1
 				_award_kill_experience(jammy.experience_reward)
+			else:
+				_play_sound_effect(SOUND_JAMMY_HIT, -12.0)
 			break
 
 	for index in range(jammies.size() - 1, -1, -1):
@@ -686,6 +729,7 @@ func _check_spike_hazards() -> void:
 
 
 func _take_damage(amount: int) -> void:
+	_play_sound_effect(SOUND_SPENNY_DAMAGE, -10.0)
 	health = maxi(0, health - amount)
 	health_bar.value = health
 	if health <= 0:
@@ -694,6 +738,7 @@ func _take_damage(amount: int) -> void:
 
 func _end_game() -> void:
 	is_playing = false
+	_play_sound_effect(SOUND_GAME_OVER)
 	_show_overlay("Out of health", "Spenny sent %d Jammys home before running out of health." % score, "Play again")
 
 
@@ -706,8 +751,13 @@ func _award_kill_experience(amount: int) -> void:
 		return
 
 	level_experience += amount
-	while level_experience >= experience_to_next_level and player_level < MAX_PLAYER_LEVEL:
+	var leveled_up := false
+	while (level_experience >= experience_to_next_level
+		and player_level < MAX_PLAYER_LEVEL
+		and player_level_ups_this_game_level < MAX_PLAYER_LEVEL_UPS_PER_GAME_LEVEL):
 		level_experience -= experience_to_next_level
+		player_level_ups_this_game_level += 1
+		leveled_up = true
 		player_level += 1
 		max_health += MAX_HEALTH_PER_LEVEL
 		health = max_health
@@ -716,6 +766,8 @@ func _award_kill_experience(amount: int) -> void:
 		experience_to_next_level = 100 + (player_level - 1) * 50
 	if player_level >= MAX_PLAYER_LEVEL:
 		level_experience = 0
+	if leveled_up:
+		_play_sound_effect(SOUND_LEVEL_UP)
 	_update_gear_status()
 	_update_score_label()
 

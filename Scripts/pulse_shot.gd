@@ -20,28 +20,25 @@ func _draw() -> void:
 	if is_flame:
 		_draw_flame_stream()
 	elif weapon_gear == 5:
-		_draw_spoon_pellet()
-	elif weapon_gear == 3:
-		_draw_twin_foam_pellet()
+		_draw_spoon_projectile()
 	elif weapon_gear == 2:
-		draw_circle(Vector2.ZERO, 10.0, Color(0.40, 0.25, 0.91, 0.42))
-		draw_circle(Vector2.ZERO, 7.0, Color(0.23, 0.86, 1.0, 0.92))
-		draw_arc(Vector2.ZERO, 9.0, 0.0, TAU, 20, Color(0.88, 0.97, 1.0), 2.0, true)
-		draw_circle(Vector2(-2.0, -2.0), 2.5, Color.WHITE)
+		_draw_bullet(1.5)
 	else:
-		# A soft foam pellet, deliberately distinct from a bullet.
-		draw_circle(Vector2.ZERO, 7.0, Color(0.48, 0.86, 1.0, 0.65))
-		draw_arc(Vector2.ZERO, 7.0, 0.0, TAU, 20, Color(0.88, 0.97, 1.0), 2.0, true)
-		draw_circle(Vector2(-2.0, -2.0), 2.0, Color.WHITE)
+		_draw_bullet(1.15)
 
 
-func _draw_twin_foam_pellet() -> void:
-	draw_circle(Vector2.ZERO, 8.0, Color(0.12, 0.68, 0.94, 0.82))
-	draw_circle(Vector2.ZERO, 4.5, Color(0.73, 0.96, 1.0))
-	draw_arc(Vector2.ZERO, 8.0, 0.0, TAU, 20, Color.WHITE, 1.5, true)
+func _draw_bullet(scale: float = 1.0) -> void:
+	draw_set_transform(Vector2.ZERO, velocity.angle(), Vector2.ONE * scale)
+	draw_line(Vector2(-7.0, 0.0), Vector2(-3.0, 0.0), Color(1.0, 0.32, 0.08, 0.7), 2.0, true)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-3.0, -1.5), Vector2(3.0, -1.5),
+		Vector2(6.0, 0.0), Vector2(3.0, 1.5), Vector2(-3.0, 1.5)
+	]), Color(0.94, 0.66, 0.25))
+	draw_line(Vector2(-2.0, -0.5), Vector2(2.5, -0.5), Color(1.0, 0.93, 0.68), 0.8, true)
+	draw_set_transform(Vector2.ZERO, 0.0)
 
 
-func _draw_spoon_pellet() -> void:
+func _draw_spoon_projectile() -> void:
 	draw_circle(Vector2.ZERO, 13.0, Color(0.94, 0.62, 0.18, 0.28))
 	draw_colored_polygon(PackedVector2Array([
 		Vector2(12.0, 0.0), Vector2(4.0, -4.0), Vector2(-5.0, -3.0),

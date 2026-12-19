@@ -1,14 +1,14 @@
 extends Node2D
 
-const BASE_FOAM_HEALTH := 2.0
-const FOAM_HEALTH_PER_PLAYER_LEVEL := 0.1
-const FOAM_HEALTH_PER_GAME_LEVEL := 0.1
+const BASE_HEALTH := 2.0
+const HEALTH_PER_PLAYER_LEVEL := 0.1
+const HEALTH_PER_GAME_LEVEL := 0.1
 const BASE_MOVE_SPEED := 85.0
-const MOVE_SPEED_PER_GAME_LEVEL := 2.0
+const MOVE_SPEED_PER_GAME_LEVEL := 2.5
 const BASE_EXPERIENCE_REWARD := 25
 const EXPERIENCE_PER_LEVEL := 1
 
-var foam_health := BASE_FOAM_HEALTH
+var health := BASE_HEALTH
 var experience_reward := BASE_EXPERIENCE_REWARD
 var move_speed := BASE_MOVE_SPEED
 var body_color := Color(0.96, 0.55, 0.34)
@@ -25,9 +25,9 @@ var facing := Vector2.DOWN
 func configure(look: int, player_level: int = 1, game_level: int = 1) -> void:
 	var player_levels_above_start := maxi(0, player_level - 1)
 	var game_levels_above_start := maxi(0, game_level - 1)
-	foam_health = (BASE_FOAM_HEALTH
-		+ player_levels_above_start * FOAM_HEALTH_PER_PLAYER_LEVEL
-		+ game_levels_above_start * FOAM_HEALTH_PER_GAME_LEVEL)
+	health = (BASE_HEALTH
+		+ player_levels_above_start * HEALTH_PER_PLAYER_LEVEL
+		+ game_levels_above_start * HEALTH_PER_GAME_LEVEL)
 	move_speed = BASE_MOVE_SPEED + game_levels_above_start * MOVE_SPEED_PER_GAME_LEVEL
 	experience_reward = BASE_EXPERIENCE_REWARD + player_levels_above_start * EXPERIENCE_PER_LEVEL
 	match look:
@@ -68,8 +68,8 @@ func move_towards(target: Vector2, delta: float) -> void:
 	queue_redraw()
 
 
-func take_foam_tag(damage: float = 1.0) -> void:
-	foam_health = maxf(0.0, foam_health - damage)
+func take_hit(damage: float = 1.0) -> void:
+	health = maxf(0.0, health - damage)
 	hit_flash = 0.14
 	queue_redraw()
 
