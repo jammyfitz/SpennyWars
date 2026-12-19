@@ -84,7 +84,7 @@ func _ready() -> void:
 		return
 	_build_interface()
 	_show_overlay(
-		"Bank Run",
+		"SpennyWars",
 		"Find the bank, collect £1,000, then locate the helicopter to extract. Puddles slow you down; floor spikes and Jammy cuddles reduce your health.",
 		"Start"
 	)

@@ -1,6 +1,6 @@
-# Spenny: Keep Your Distance
+# SpennyWars
 
-A top-down arcade game made with Godot and GDScript. Search a large tiled city map for the bank, collect £1,000, and then find the helicopter extraction point while adult Jammy variants pursue Spenny. Both objective locations are randomized away from the starting point each run. Tag Jammys with foam pellets to send them away in a brief sparkle dissolve and earn XP toward player levels. All visuals are drawn in code; no external art assets or C# tooling are required.
+SpennyWars is a top-down arcade game made with Godot and GDScript. Search a large tiled city map for the bank, collect £1,000, and then find the helicopter extraction point while adult Jammy variants pursue Spenny. Both objective locations are randomized away from the starting point each run. Tag Jammys with foam pellets to send them away in a brief sparkle dissolve and earn XP toward player levels. All visuals are drawn in code; no external art assets or C# tooling are required.
 
 ## Requirements
 
