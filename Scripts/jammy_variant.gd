@@ -3,6 +3,8 @@ extends Node2D
 const NORMAL := 0
 const ANGRY := 1
 const STRONG := 2
+const CLEVER := 3
+const JAMMYTRON := 4
 const SPAWN_EDGE := 0
 const SPAWN_GROUND := 1
 const SPAWN_SKY := 2
@@ -13,12 +15,22 @@ const STRONG_HEALTH_MULTIPLIER := 3.0
 const BASE_MOVE_SPEED := 105.0
 const MOVE_SPEED_PER_GAME_LEVEL := 5.0
 const ANGRY_SPEED_MULTIPLIER := 1.5
-const BASE_CUDDLE_DAMAGE := 25
-const CUDDLE_DAMAGE_PER_GAME_LEVEL := 3
+const CLEVER_RANGE := 240.0
+const CLEVER_STEER_INTERVAL := 0.32
+const CLEVER_STRAFE_STRENGTH := 1.35
+const JAMMYTRON_HEALTH_MULTIPLIER := 8.0
+const JAMMYTRON_SPEED_MULTIPLIER := 0.65
+const JAMMYTRON_SHOT_INTERVAL := 2.4
+const JAMMYTRON_SHOT_DAMAGE := 45
+const JAMMYTRON_SHOT_SPEED := 190.0
+const JAMMYTRON_SHOT_RADIUS := 13.0
+const BASE_CUDDLE_DAMAGE := 35
+const CUDDLE_DAMAGE_PER_GAME_LEVEL := 5
 const ANGRY_DAMAGE_MULTIPLIER := 0.6
 const BASE_EXPERIENCE_REWARD := 25
 const EXPERIENCE_PER_LEVEL := 1
 const SPAWN_DURATION := 0.65
+const CUDDLE_ANIMATION_DURATION := 0.48
 
 var variant_type := NORMAL
 var health := BASE_HEALTH
@@ -37,10 +49,15 @@ var spawn_progress := 1.0
 var dissolve_progress := 0.0
 var hit_flash := 0.0
 var facing := Vector2.DOWN
+var clever_steer_timer := 0.0
+var clever_strafe := 0.0
+var jammytron_shot_timer := 1.0
+var cuddle_timer := 0.0
+var cuddle_facing := Vector2.LEFT
 
 
 func configure(look: int, player_level: int = 1, game_level: int = 1) -> void:
-	variant_type = clampi(look, NORMAL, STRONG)
+	variant_type = clampi(look, NORMAL, JAMMYTRON)
 	var player_levels_above_start := maxi(0, player_level - 1)
 	var game_levels_above_start := maxi(0, game_level - 1)
 	health = (BASE_HEALTH
@@ -62,6 +79,14 @@ func configure(look: int, player_level: int = 1, game_level: int = 1) -> void:
 			body_color = Color(0.29, 0.42, 0.82)
 			hair_color = Color(0.16, 0.20, 0.43)
 			health *= STRONG_HEALTH_MULTIPLIER
+		CLEVER:
+			body_color = Color(0.17, 0.62, 0.52)
+			hair_color = Color(0.08, 0.31, 0.29)
+		JAMMYTRON:
+			body_color = Color(0.45, 0.24, 0.68)
+			hair_color = Color(0.19, 0.12, 0.32)
+			health *= JAMMYTRON_HEALTH_MULTIPLIER
+			move_speed *= JAMMYTRON_SPEED_MULTIPLIER
 	queue_redraw()
 
 
@@ -73,6 +98,9 @@ func begin_spawn(style: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if cuddle_timer > 0.0:
+		cuddle_timer = maxf(0.0, cuddle_timer - delta)
+		queue_redraw()
 	if is_spawning:
 		spawn_progress = minf(1.0, spawn_progress + delta / SPAWN_DURATION)
 		if spawn_progress >= 1.0:
@@ -87,14 +115,42 @@ func _process(delta: float) -> void:
 		queue_redraw()
 
 
+func start_cuddle(target: Vector2) -> void:
+	cuddle_facing = position.direction_to(target)
+	if cuddle_facing.length_squared() <= 0.001:
+		cuddle_facing = Vector2.LEFT
+	facing = cuddle_facing
+	cuddle_timer = CUDDLE_ANIMATION_DURATION
+	queue_redraw()
+
+
+func advance_jammytron_shot_timer(delta: float) -> bool:
+	if variant_type != JAMMYTRON or is_dissolving or is_spawning or is_going_home:
+		return false
+	jammytron_shot_timer -= delta
+	if jammytron_shot_timer > 0.0:
+		return false
+	jammytron_shot_timer = JAMMYTRON_SHOT_INTERVAL
+	return true
+
+
 func move_towards(target: Vector2, delta: float, crowd_separation: Vector2 = Vector2.ZERO) -> void:
 	if is_dissolving or is_spawning:
 		return
 	var direction := position.direction_to(target)
 	if is_going_home:
 		direction = -direction
-	elif crowd_separation.length_squared() > 0.001:
-		direction = (direction + crowd_separation * 1.6).normalized()
+	else:
+		if variant_type == CLEVER and position.distance_squared_to(target) <= CLEVER_RANGE * CLEVER_RANGE:
+			clever_steer_timer -= delta
+			if clever_steer_timer <= 0.0:
+				clever_steer_timer = CLEVER_STEER_INTERVAL * randf_range(0.75, 1.25)
+				clever_strafe = randf_range(-CLEVER_STRAFE_STRENGTH, CLEVER_STRAFE_STRENGTH)
+			direction = (direction + direction.orthogonal() * clever_strafe).normalized()
+		else:
+			clever_steer_timer = 0.0
+		if crowd_separation.length_squared() > 0.001:
+			direction = (direction + crowd_separation * 1.6).normalized()
 	is_walking = direction.length_squared() > 0.001
 	if is_walking:
 		facing = direction
@@ -148,54 +204,97 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * visual_scale)
 
 	var stride := sin(walk_phase) * 7.0 if is_walking else 0.0
-	var trousers := Color(0.18, 0.21, 0.29)
-	var skin := Color(0.79, 0.58, 0.45)
-	var foot_color := Color(0.12, 0.13, 0.18)
+	var trousers := _flash_color(Color(0.18, 0.21, 0.29))
+	var skin := _flash_color(Color(0.79, 0.58, 0.45))
+	var foot_color := _flash_color(Color(0.12, 0.13, 0.18))
+	var rendered_body_color := _flash_color(body_color)
+	var rendered_hair_color := _flash_color(hair_color)
+	var eye_color := _flash_color(Color(0.12, 0.12, 0.16))
 
-	if hit_flash > 0.0:
-		draw_arc(Vector2(0.0, -25.0), 24.0, 0.0, TAU, 32, Color(0.83, 0.95, 1.0, hit_flash / 0.14), 3.0, true)
-
-	# Adults walk with their arms open in a welcoming cuddle pose.
-	draw_circle(Vector2(0.0, 2.0), 15.0, Color(0.02, 0.03, 0.06, 0.28))
-	draw_line(Vector2(-6.0, -16.0), Vector2(-7.0 - stride, -8.0), trousers, 7.0, true)
-	draw_line(Vector2(-7.0 - stride, -8.0), Vector2(-7.0 - stride, 1.0), trousers, 6.0, true)
-	draw_line(Vector2(-7.0 - stride, 1.0), Vector2(-10.0 - stride, 2.0), foot_color, 6.0, true)
-	draw_line(Vector2(6.0, -16.0), Vector2(7.0 + stride, -8.0), trousers, 7.0, true)
-	draw_line(Vector2(7.0 + stride, -8.0), Vector2(7.0 + stride, 1.0), trousers, 6.0, true)
-	draw_line(Vector2(7.0 + stride, 1.0), Vector2(10.0 + stride, 2.0), foot_color, 6.0, true)
+	draw_circle(Vector2(0.0, 2.0), 16.0, _flash_color(Color(0.02, 0.03, 0.06, 0.28)))
+	_draw_limb(Vector2(-6.0, -17.0), Vector2(-7.0 - stride, -8.0), 7.0, trousers)
+	_draw_limb(Vector2(-7.0 - stride, -8.0), Vector2(-7.0 - stride, -1.0), 6.0, trousers)
+	_draw_ellipse(Vector2(-10.0 - stride, 1.0), Vector2(6.5, 3.5), foot_color)
+	_draw_limb(Vector2(6.0, -17.0), Vector2(7.0 + stride, -8.0), 7.0, trousers)
+	_draw_limb(Vector2(7.0 + stride, -8.0), Vector2(7.0 + stride, -1.0), 6.0, trousers)
+	_draw_ellipse(Vector2(10.0 + stride, 1.0), Vector2(6.5, 3.5), foot_color)
 
 	var arm_swing := stride * 0.25 if not is_going_home else -stride * 0.25
-	draw_line(Vector2(-9.0, -34.0), Vector2(-19.0, -40.0 - arm_swing), skin, 6.0, true)
-	draw_line(Vector2(-19.0, -40.0 - arm_swing), Vector2(-29.0, -35.0 - arm_swing), skin, 5.0, true)
-	draw_circle(Vector2(-29.0, -35.0 - arm_swing), 3.0, skin)
-	draw_line(Vector2(9.0, -34.0), Vector2(19.0, -40.0 + arm_swing), skin, 6.0, true)
-	draw_line(Vector2(19.0, -40.0 + arm_swing), Vector2(29.0, -35.0 + arm_swing), skin, 5.0, true)
-	draw_circle(Vector2(29.0, -35.0 + arm_swing), 3.0, skin)
-	draw_colored_polygon(PackedVector2Array([
-		Vector2(-10.0, -36.0), Vector2(10.0, -36.0),
-		Vector2(11.0, -15.0), Vector2(-11.0, -15.0)
-	]), body_color)
-	draw_line(Vector2(-10.0, -16.0), Vector2(10.0, -16.0), Color(0.12, 0.13, 0.18), 2.0, true)
+	_draw_limb(Vector2(-9.0, -33.0), Vector2(-19.0, -39.0 - arm_swing), 7.0, skin)
+	_draw_limb(Vector2(-19.0, -39.0 - arm_swing), Vector2(-29.0, -35.0 - arm_swing), 6.0, skin)
+	_draw_ellipse(Vector2(-30.0, -35.0 - arm_swing), Vector2(4.0, 4.0), skin)
+	_draw_limb(Vector2(9.0, -33.0), Vector2(19.0, -39.0 + arm_swing), 7.0, skin)
+	_draw_limb(Vector2(19.0, -39.0 + arm_swing), Vector2(29.0, -35.0 + arm_swing), 6.0, skin)
+	_draw_ellipse(Vector2(30.0, -35.0 + arm_swing), Vector2(4.0, 4.0), skin)
+	_draw_ellipse(Vector2(0.0, -25.0), Vector2(12.0, 13.0), _flash_color(Color(0.02, 0.03, 0.06, 0.3)))
+	_draw_ellipse(Vector2(0.0, -27.0), Vector2(11.0, 12.0), rendered_body_color)
+	_draw_ellipse(Vector2(-3.0, -32.0), Vector2(5.5, 3.0), _flash_color(body_color.lightened(0.2)))
+	_draw_limb(Vector2(-9.0, -15.0), Vector2(9.0, -15.0), 2.0, _flash_color(Color(0.12, 0.13, 0.18)))
+	_draw_limb(Vector2(-5.0, -18.0), Vector2(5.0, -18.0), 2.0, _flash_color(Color(0.92, 0.77, 0.43)))
+	if cuddle_timer > 0.0:
+		_draw_cuddle_arms(skin)
 
 	var face_center := Vector2(0.0, -46.0)
-	draw_circle(face_center, 10.0, skin)
-	draw_arc(face_center + Vector2(0.0, -1.0), 10.0, PI, TAU, 20, hair_color, 5.0, true)
+	_draw_ellipse(face_center, Vector2(10.0, 11.0), skin)
+	_draw_ellipse(face_center + Vector2(-3.0, -3.0), Vector2(3.2, 2.0), _flash_color(Color(0.92, 0.72, 0.62)))
+	_draw_ellipse(face_center + Vector2(0.0, -7.0), Vector2(10.0, 5.0), rendered_hair_color)
 	var face_forward := facing * 3.5
 	var eye_side := facing.orthogonal() * 3.2
-	draw_circle(face_center + face_forward + eye_side, 1.3, Color(0.12, 0.12, 0.16))
-	draw_circle(face_center + face_forward - eye_side, 1.3, Color(0.12, 0.12, 0.16))
+	draw_circle(face_center + face_forward + eye_side, 1.3, eye_color)
+	draw_circle(face_center + face_forward - eye_side, 1.3, eye_color)
+	draw_line(face_center + face_forward + eye_side + Vector2(-2.0, 4.0),
+		face_center + face_forward - eye_side + Vector2(2.0, 4.0), _flash_color(Color(0.52, 0.25, 0.22)), 1.2, true)
 	if variant_type == ANGRY:
 		draw_line(face_center + face_forward + eye_side + Vector2(-3.0, -3.0),
-			face_center + face_forward + eye_side + Vector2(2.0, -1.0), hair_color, 2.0, true)
+			face_center + face_forward + eye_side + Vector2(2.0, -1.0), rendered_hair_color, 2.0, true)
 		draw_line(face_center + face_forward - eye_side + Vector2(-2.0, -1.0),
-			face_center + face_forward - eye_side + Vector2(3.0, -3.0), hair_color, 2.0, true)
+			face_center + face_forward - eye_side + Vector2(3.0, -3.0), rendered_hair_color, 2.0, true)
 	if variant_type == ANGRY:
 		draw_string(ThemeDB.fallback_font, Vector2(-23.0, -62.0), "ANGRY",
 			HORIZONTAL_ALIGNMENT_CENTER, 46.0, 10, Color(1.0, 0.36, 0.26))
 	elif variant_type == STRONG:
 		draw_string(ThemeDB.fallback_font, Vector2(-23.0, -62.0), "STRONG",
 			HORIZONTAL_ALIGNMENT_CENTER, 46.0, 10, Color(0.48, 0.77, 1.0))
+	elif variant_type == CLEVER:
+		draw_string(ThemeDB.fallback_font, Vector2(-23.0, -62.0), "CLEVER",
+			HORIZONTAL_ALIGNMENT_CENTER, 46.0, 10, Color(0.36, 1.0, 0.76))
+	elif variant_type == JAMMYTRON:
+		draw_string(ThemeDB.fallback_font, Vector2(-28.0, -62.0), "JAMMYTRON",
+			HORIZONTAL_ALIGNMENT_CENTER, 56.0, 9, Color(0.84, 0.55, 1.0))
 	draw_set_transform(Vector2.ZERO, 0.0)
+
+
+func _draw_cuddle_arms(skin: Color) -> void:
+	var progress := 1.0 - cuddle_timer / CUDDLE_ANIMATION_DURATION
+	var embrace := sin(progress * PI)
+	var side := cuddle_facing.orthogonal()
+	for sign in [-1.0, 1.0]:
+		var shoulder: Vector2 = Vector2(0.0, -33.0) + side * 9.0 * sign
+		var elbow: Vector2 = Vector2(0.0, -39.0) + side * lerpf(21.0, 14.0, embrace) * sign + cuddle_facing * 6.0
+		var hand: Vector2 = Vector2(0.0, -27.0) + side * lerpf(25.0, 8.0, embrace) * sign + cuddle_facing * 12.0
+		_draw_limb(shoulder, elbow, 6.0, skin)
+		_draw_limb(elbow, hand, 5.0, skin)
+		_draw_ellipse(hand, Vector2(3.8, 3.8), skin.lightened(0.1))
+
+
+func _draw_ellipse(center: Vector2, radii: Vector2, color: Color) -> void:
+	var points := PackedVector2Array()
+	for index in range(24):
+		var angle := TAU * float(index) / 24.0
+		points.append(center + Vector2(cos(angle) * radii.x, sin(angle) * radii.y))
+	draw_colored_polygon(points, color)
+
+
+func _draw_limb(start: Vector2, finish: Vector2, width: float, color: Color) -> void:
+	draw_line(start, finish, color, width, true)
+	draw_circle(start, width * 0.5, color)
+	draw_circle(finish, width * 0.5, color)
+
+
+func _flash_color(color: Color) -> Color:
+	if hit_flash > 0.0 and int(hit_flash * 32.0) % 2 == 0:
+		return Color.WHITE
+	return color
 
 
 func _draw_dissolve_sparks() -> void:

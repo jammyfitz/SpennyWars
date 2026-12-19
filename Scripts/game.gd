@@ -11,13 +11,18 @@ const SOUND_JAMMY_DISSOLVE = preload("res://Audio/SfxJammyDissolve.wav")
 const SOUND_CASH_PICKUP = preload("res://Audio/SfxCashPickup.wav")
 const SOUND_SPENNY_DAMAGE = preload("res://Audio/SfxSpennyDamage.wav")
 const SOUND_LEVEL_UP = preload("res://Audio/SfxLevelUp.wav")
-const SOUND_EXTRACTION = preload("res://Audio/SfxExtraction.wav")
 const SOUND_GAME_OVER = preload("res://Audio/SfxGameOver.wav")
 const WORLD_SIZE := Vector2(3200.0, 2200.0)
 const PLAYER_START_POSITION := WORLD_SIZE / 2.0
 const OBJECTIVE_MIN_START_DISTANCE := 800.0
 const OBJECTIVE_MIN_SEPARATION := 1200.0
 const CASH_AMOUNT := 1000
+const JAMMYTRON_INTERVAL := 100
+const CASH_BAG_VALUES: Array[int] = [333, 333, 334]
+const BANK_BAG_PICKUP_RADIUS := 30.0
+const BANK_BAG_OFFSETS: Array[Vector2] = [Vector2(-66.0, 153.0), Vector2(0.0, 153.0), Vector2(66.0, 153.0)]
+const COMPLETION_JINGLE_SAMPLE_RATE := 22050
+const COMPLETION_JINGLE_DURATION := 0.78
 const MAX_GEAR_LEVEL := 5
 const PLAYER_LEVELS_PER_GEAR := 10
 const MAX_PLAYER_LEVEL := MAX_GEAR_LEVEL * PLAYER_LEVELS_PER_GEAR
@@ -54,6 +59,7 @@ var world_camera: Camera2D
 var background_music: AudioStreamPlayer
 var bank_position := Vector2.ZERO
 var extraction_position := Vector2.ZERO
+var bank_bags_collected: Array[int] = []
 var level_puddle_zones: Array[Vector4] = []
 var level_spike_positions: Array[Vector2] = []
 var score_label: Label
@@ -69,6 +75,7 @@ var is_playing := false
 var level_complete := false
 var game_level := 1
 var score := 0
+var jammies_spawned_total := 0
 var max_health := BASE_MAX_HEALTH
 var health := BASE_MAX_HEALTH
 var cash_collected := 0
@@ -239,17 +246,34 @@ func _draw_spike_trap(center: Vector2) -> void:
 
 
 func _draw_bank() -> void:
-	var building := Rect2(bank_position - Vector2(75.0, 120.0), Vector2(150.0, 240.0))
+	var building := Rect2(bank_position - Vector2(92.0, 120.0), Vector2(184.0, 240.0))
 	draw_rect(building.grow(8.0), Color(0.055, 0.07, 0.08))
-	draw_rect(building, Color(0.34, 0.32, 0.27))
-	draw_rect(Rect2(building.position + Vector2(12.0, 12.0), Vector2(126.0, 216.0)), Color(0.20, 0.22, 0.21))
-	draw_rect(Rect2(building.position + Vector2(20.0, 24.0), Vector2(110.0, 38.0)), Color(0.12, 0.16, 0.16))
-	draw_string(ThemeDB.fallback_font, building.position + Vector2(30.0, 49.0), "FIRST NATIONAL", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, Color(0.91, 0.78, 0.47))
-	draw_rect(Rect2(building.position + Vector2(30.0, 80.0), Vector2(74.0, 62.0)), Color(0.37, 0.42, 0.39))
-	draw_rect(Rect2(building.position + Vector2(37.0, 87.0), Vector2(60.0, 48.0)), Color(0.14, 0.19, 0.19))
-	draw_line(building.position + Vector2(67.0, 87.0), building.position + Vector2(67.0, 135.0), Color(0.48, 0.52, 0.47), 2.0)
-	draw_arc(bank_position, 58.0, 0.0, TAU, 40, Color(0.98, 0.78, 0.31, 0.9), 3.0, true)
-	draw_circle(bank_position, 5.0, Color(1.0, 0.82, 0.36))
+	draw_rect(building, Color(0.88, 0.9, 0.89))
+	draw_rect(Rect2(building.position + Vector2(10.0, 10.0), Vector2(164.0, 220.0)), Color(0.96, 0.97, 0.94))
+	draw_colored_polygon(PackedVector2Array([
+		bank_position + Vector2(-105.0, -104.0), bank_position + Vector2(0.0, -145.0),
+		bank_position + Vector2(105.0, -104.0)
+	]), Color(0.84, 0.87, 0.86))
+	draw_rect(Rect2(bank_position + Vector2(-59.0, -62.0), Vector2(118.0, 182.0)), Color(0.25, 0.33, 0.35))
+	draw_rect(Rect2(bank_position + Vector2(-49.0, -52.0), Vector2(98.0, 162.0)), Color(0.12, 0.19, 0.21))
+	for pillar_x in [-43.0, 18.0]:
+		draw_rect(Rect2(bank_position + Vector2(pillar_x, -55.0), Vector2(25.0, 166.0)), Color(1.0, 1.0, 0.98))
+		draw_rect(Rect2(bank_position + Vector2(pillar_x - 4.0, -58.0), Vector2(33.0, 8.0)), Color(0.88, 0.9, 0.89))
+		draw_rect(Rect2(bank_position + Vector2(pillar_x - 4.0, 108.0), Vector2(33.0, 8.0)), Color(0.88, 0.9, 0.89))
+	draw_string(ThemeDB.fallback_font, bank_position + Vector2(-28.0, -83.0), "BANK", HORIZONTAL_ALIGNMENT_CENTER, 56.0, 16, Color(0.12, 0.19, 0.21))
+	for bag_index in range(BANK_BAG_OFFSETS.size()):
+		if bag_index not in bank_bags_collected:
+			_draw_money_bag(bank_position + BANK_BAG_OFFSETS[bag_index])
+
+
+func _draw_money_bag(center: Vector2) -> void:
+	draw_colored_polygon(PackedVector2Array([
+		center + Vector2(-11.0, -12.0), center + Vector2(11.0, -12.0),
+		center + Vector2(15.0, 1.0), center + Vector2(12.0, 13.0),
+		center + Vector2(-12.0, 13.0), center + Vector2(-15.0, 1.0)
+	]), Color(0.68, 0.48, 0.19))
+	draw_rect(Rect2(center + Vector2(-7.0, -16.0), Vector2(14.0, 5.0)), Color(0.78, 0.59, 0.27))
+	draw_string(ThemeDB.fallback_font, center + Vector2(-5.0, 7.0), "£", HORIZONTAL_ALIGNMENT_LEFT, 12.0, 13, Color(1.0, 0.91, 0.61))
 
 
 func _draw_extraction() -> void:
@@ -393,6 +417,7 @@ func _start_game() -> void:
 	else:
 		game_level = 1
 		score = 0
+		jammies_spawned_total = 0
 		max_health = BASE_MAX_HEALTH
 		health = max_health
 		experience = 0
@@ -408,6 +433,11 @@ func _start_game() -> void:
 func _begin_level() -> void:
 	if not _generate_level_hazards() or not _randomize_objective_positions():
 		return
+	if not background_music.finished.is_connected(_restart_background_music):
+		background_music.finished.connect(_restart_background_music)
+	if not background_music.playing:
+		background_music.play()
+	bank_bags_collected.clear()
 	for jammy in jammies:
 		jammy.queue_free()
 	for pulse in pulse_shots:
@@ -526,23 +556,45 @@ func _try_objective_interaction() -> void:
 
 
 func _interact_with_objective() -> void:
-	if cash_collected == 0 and player.position.distance_to(bank_position) <= 78.0:
-		cash_collected = CASH_AMOUNT
-		_play_sound_effect(SOUND_CASH_PICKUP)
-		_update_score_label()
-		_update_objective_label()
-		queue_redraw()
-	elif cash_collected > 0 and player.position.distance_to(extraction_position) <= 78.0:
-		_complete_level()
+	if bank_bags_collected.size() < BANK_BAG_OFFSETS.size():
+		for bag_index in range(BANK_BAG_OFFSETS.size()):
+			if bag_index in bank_bags_collected:
+				continue
+			var bag_position: Vector2 = bank_position + BANK_BAG_OFFSETS[bag_index]
+			if player.position.distance_to(bag_position) <= BANK_BAG_PICKUP_RADIUS:
+				bank_bags_collected.append(bag_index)
+				cash_collected += CASH_BAG_VALUES[bag_index]
+				_play_sound_effect(SOUND_CASH_PICKUP)
+				_update_score_label()
+				_update_objective_label()
+				queue_redraw()
+				return
+	if bank_bags_collected.size() == BANK_BAG_OFFSETS.size() and cash_collected > 0:
+		if player.position.distance_to(extraction_position) <= 78.0:
+			_complete_level()
 
 
 func _update_objective_label() -> void:
 	var level_prefix := "Level %d — " % game_level
-	if cash_collected == 0:
-		if player.position.distance_to(bank_position) <= 78.0:
-			objective_label.text = level_prefix + "Press E to collect £%s from the bank" % _format_money(CASH_AMOUNT)
+	if bank_bags_collected.size() < BANK_BAG_OFFSETS.size():
+		var nearby_bag := -1
+		for bag_index in range(BANK_BAG_OFFSETS.size()):
+			if bag_index in bank_bags_collected:
+				continue
+			var bag_position: Vector2 = bank_position + BANK_BAG_OFFSETS[bag_index]
+			if player.position.distance_to(bag_position) <= BANK_BAG_PICKUP_RADIUS:
+				nearby_bag = bag_index
+				break
+		if nearby_bag >= 0:
+			objective_label.text = level_prefix + "Press E to collect this money bag (%d/%d) — £%s collected" % [
+				bank_bags_collected.size() + 1, BANK_BAG_OFFSETS.size(), _format_money(cash_collected)
+			]
+		elif player.position.distance_to(bank_position) <= 200.0:
+			objective_label.text = level_prefix + "Collect the separate money bags: %d/%d" % [
+				bank_bags_collected.size(), BANK_BAG_OFFSETS.size()
+			]
 		else:
-			objective_label.text = level_prefix + "Objective 1/2: Find the bank and collect the cash"
+			objective_label.text = level_prefix + "Objective 1/2: Find the bank and collect all three money bags"
 	elif player.position.distance_to(extraction_position) <= 78.0:
 		objective_label.text = level_prefix + "Cash secured: £%s — press E to extract" % _format_money(cash_collected)
 	else:
@@ -552,18 +604,49 @@ func _update_objective_label() -> void:
 func _complete_level() -> void:
 	is_playing = false
 	level_complete = true
-	_play_sound_effect(SOUND_EXTRACTION)
+	if background_music.finished.is_connected(_restart_background_music):
+		background_music.finished.disconnect(_restart_background_music)
+	background_music.stop()
+	_play_completion_jingle()
 	var extracted_cash := cash_collected
 	cash_balance += extracted_cash
 	cash_collected = 0
 	_update_score_label()
 	_show_overlay(
-		"Level %d complete" % game_level,
-		"You banked £%s and reached the helicopter. Wallet: £%s. The next level will have slightly tougher Jammys." % [
+		"Level %d complete!" % game_level,
+		"Congratulations you've completed the level! But Jammy just wants to cuddle you even more now!!\nYou banked £%s. Wallet: £%s. The next level will have slightly tougher Jammys." % [
 			_format_money(extracted_cash), _format_money(cash_balance)
 		],
 		"Next level"
 	)
+
+
+func _play_completion_jingle() -> void:
+	const NOTE_FREQUENCIES := [523.25, 659.25, 783.99, 1046.5]
+	var sample_count := int(COMPLETION_JINGLE_SAMPLE_RATE * COMPLETION_JINGLE_DURATION)
+	var samples := PackedByteArray()
+	samples.resize(sample_count * 2)
+	for sample_index in range(sample_count):
+		var elapsed := float(sample_index) / COMPLETION_JINGLE_SAMPLE_RATE
+		var note_index := mini(int(elapsed / 0.16), NOTE_FREQUENCIES.size() - 1)
+		var note_elapsed := elapsed - note_index * 0.16
+		var envelope := minf(1.0, note_elapsed * 55.0) * exp(-note_elapsed * 4.5)
+		var frequency: float = NOTE_FREQUENCIES[note_index]
+		var tone := sin(TAU * frequency * note_elapsed) + 0.24 * sin(TAU * frequency * 2.0 * note_elapsed)
+		var sample := clampi(roundi(tone * envelope * 7500.0), -32768, 32767)
+		samples.encode_s16(sample_index * 2, sample)
+
+	var jingle := AudioStreamWAV.new()
+	jingle.format = AudioStreamWAV.FORMAT_16_BITS
+	jingle.mix_rate = COMPLETION_JINGLE_SAMPLE_RATE
+	jingle.data = samples
+	var jingle_player := AudioStreamPlayer.new()
+	jingle_player.name = "CompletionJingle"
+	jingle_player.stream = jingle
+	jingle_player.volume_db = -6.0
+	jingle_player.finished.connect(jingle_player.queue_free)
+	add_child(jingle_player)
+	jingle_player.play()
 
 
 func _format_money(amount: int) -> String:
@@ -667,7 +750,11 @@ func _spawn_jammy(screen_size: Vector2) -> void:
 
 	var jammy = JAMMY_SCRIPT.new()
 	jammy.position = position
-	jammy.configure(randi_range(0, 2), player_level, game_level)
+	jammies_spawned_total += 1
+	var variant := randi_range(JAMMY_SCRIPT.NORMAL, JAMMY_SCRIPT.CLEVER)
+	if jammies_spawned_total % JAMMYTRON_INTERVAL == 0:
+		variant = JAMMY_SCRIPT.JAMMYTRON
+	jammy.configure(variant, player_level, game_level)
 	jammy.begin_spawn(spawn_style)
 	add_child(jammy)
 	jammies.append(jammy)
@@ -685,6 +772,8 @@ func _move_jammies(delta: float) -> void:
 		if not jammy.is_going_home:
 			crowd_separation = _jammy_separation_for(index)
 		jammy.move_towards(player.position, delta, crowd_separation)
+		if jammy.advance_jammytron_shot_timer(delta):
+			_spawn_jammytron_shot(jammy.position)
 
 
 func _jammy_separation_for(jammy_index: int) -> Vector2:
@@ -708,6 +797,18 @@ func _jammy_separation_for(jammy_index: int) -> Vector2:
 	return separation
 
 
+func _spawn_jammytron_shot(origin: Vector2) -> void:
+	var shot = PULSE_SCRIPT.new()
+	shot.position = origin + Vector2(0.0, -23.0)
+	shot.velocity = shot.position.direction_to(player.position + Vector2(0.0, -23.0)) * JAMMY_SCRIPT.JAMMYTRON_SHOT_SPEED
+	shot.lifetime = 5.0
+	shot.damage = float(JAMMY_SCRIPT.JAMMYTRON_SHOT_DAMAGE)
+	shot.is_enemy_shot = true
+	shot.weapon_gear = 0
+	add_child(shot)
+	pulse_shots.append(shot)
+
+
 func _move_pulse_shots(delta: float, screen_size: Vector2) -> void:
 	for index in range(pulse_shots.size() - 1, -1, -1):
 		var pulse = pulse_shots[index]
@@ -721,12 +822,20 @@ func _move_pulse_shots(delta: float, screen_size: Vector2) -> void:
 func _check_collisions() -> void:
 	for pulse_index in range(pulse_shots.size() - 1, -1, -1):
 		var pulse = pulse_shots[pulse_index]
+		if pulse.is_enemy_shot:
+			if player.position.distance_to(pulse.position) <= JAMMY_SCRIPT.JAMMYTRON_SHOT_RADIUS + 14.0:
+				pulse.queue_free()
+				pulse_shots.remove_at(pulse_index)
+				_take_damage(int(pulse.damage))
+				if not is_playing:
+					return
+			continue
 		var laser_direction: Vector2 = pulse.velocity.normalized()
 		var laser_start: Vector2 = pulse.position - laser_direction * 30.0
 		var laser_end: Vector2 = pulse.position + laser_direction * 280.0
 		for jammy_index in range(jammies.size() - 1, -1, -1):
 			var jammy = jammies[jammy_index]
-			if jammy.is_going_home:
+			if jammy.is_going_home or (pulse.is_flame and jammy in pulse.hit_jammies):
 				continue
 
 			var target: Vector2 = jammy.position + Vector2(0.0, -23.0)
@@ -736,14 +845,17 @@ func _check_collisions() -> void:
 				var beam_position := clampf((target - laser_start).dot(beam) / beam.length_squared(), 0.0, 1.0)
 				hit = target.distance_to(laser_start + beam * beam_position) <= 58.0
 			else:
-				var hit_radius := 55.0 if pulse.is_flame else 28.0
+				var hit_radius := 65.0 if pulse.is_flame else 28.0
 				hit = pulse.position.distance_to(target) <= hit_radius
 			if not hit:
 				continue
 
-			if not pulse.is_laser:
-				pulse.queue_free()
-				pulse_shots.remove_at(pulse_index)
+			if pulse.is_flame:
+				pulse.hit_jammies.append(jammy)
+			else:
+				if not pulse.is_laser:
+					pulse.queue_free()
+					pulse_shots.remove_at(pulse_index)
 			jammy.take_hit(pulse.damage)
 			if jammy.health <= 0.0:
 				_play_sound_effect(SOUND_JAMMY_DISSOLVE, -8.0)
@@ -753,7 +865,7 @@ func _check_collisions() -> void:
 				_award_kill_experience(jammy.experience_reward)
 			else:
 				_play_sound_effect(SOUND_JAMMY_HIT, -12.0)
-			if not pulse.is_laser:
+			if not pulse.is_laser and not pulse.is_flame:
 				break
 
 	for index in range(jammies.size() - 1, -1, -1):
@@ -762,6 +874,8 @@ func _check_collisions() -> void:
 			continue
 		if player.position.distance_to(jammy.position) <= 34.0 and hit_cooldown <= 0.0:
 			hit_cooldown = 0.65
+			jammy.start_cuddle(player.position)
+			player.start_cuddle(jammy.position)
 			jammy.bounce_away_from(player.position)
 			_take_damage(jammy.contact_damage)
 			if not is_playing:

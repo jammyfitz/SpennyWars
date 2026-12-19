@@ -6,6 +6,8 @@ var damage := 1.0
 var weapon_gear := 1
 var is_flame := false
 var is_laser := false
+var is_enemy_shot := false
+var hit_jammies: Array[Node2D] = []
 var animation_phase := 0.0
 
 
@@ -18,7 +20,9 @@ func advance(delta: float) -> void:
 
 
 func _draw() -> void:
-	if is_laser:
+	if is_enemy_shot:
+		_draw_enemy_shot()
+	elif is_laser:
 		_draw_laser_beam()
 	elif is_flame:
 		_draw_flame_stream()
@@ -28,6 +32,12 @@ func _draw() -> void:
 		_draw_bullet(1.5)
 	else:
 		_draw_bullet(1.15)
+
+
+func _draw_enemy_shot() -> void:
+	draw_circle(Vector2.ZERO, 9.0, Color(0.86, 0.34, 1.0, 0.35))
+	draw_circle(Vector2.ZERO, 5.0, Color(0.7, 0.24, 0.95))
+	draw_circle(Vector2.ZERO, 2.5, Color(0.97, 0.87, 1.0))
 
 
 func _draw_bullet(scale: float = 1.0) -> void:
@@ -72,15 +82,15 @@ func _draw_flame_stream() -> void:
 	var flame_length := 46.0 + 12.0 * sin(animation_phase)
 	draw_set_transform(Vector2.ZERO, velocity.angle())
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(-18.0, 0.0), Vector2(-7.0, -13.0), Vector2(7.0, -11.0),
-		Vector2(flame_length, 0.0), Vector2(7.0, 11.0), Vector2(-7.0, 13.0)
+		Vector2(-18.0, 0.0), Vector2(-7.0, -16.0), Vector2(7.0, -14.0),
+		Vector2(flame_length, 0.0), Vector2(7.0, 14.0), Vector2(-7.0, 16.0)
 	]), Color(0.92, 0.19, 0.035, 0.88))
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(-12.0, 0.0), Vector2(-3.0, -7.0), Vector2(8.0, -6.0),
-		Vector2(flame_length * 0.78, 0.0), Vector2(8.0, 6.0), Vector2(-3.0, 7.0)
+		Vector2(-12.0, 0.0), Vector2(-3.0, -8.5), Vector2(8.0, -7.5),
+		Vector2(flame_length * 0.78, 0.0), Vector2(8.0, 7.5), Vector2(-3.0, 8.5)
 	]), Color(1.0, 0.52, 0.045, 0.96))
 	draw_colored_polygon(PackedVector2Array([
-		Vector2(-5.0, 0.0), Vector2(3.0, -3.5),
-		Vector2(flame_length * 0.52, 0.0), Vector2(3.0, 3.5)
+		Vector2(-5.0, 0.0), Vector2(3.0, -4.5),
+		Vector2(flame_length * 0.52, 0.0), Vector2(3.0, 4.5)
 	]), Color(1.0, 0.91, 0.39))
 	draw_set_transform(Vector2.ZERO, 0.0)
