@@ -5,6 +5,7 @@ var lifetime := 1.5
 var damage := 1.0
 var weapon_gear := 1
 var is_flame := false
+var is_laser := false
 var animation_phase := 0.0
 
 
@@ -12,12 +13,14 @@ func advance(delta: float) -> void:
 	position += velocity * delta
 	lifetime -= delta
 	animation_phase += delta * 20.0
-	if is_flame:
+	if is_flame or is_laser:
 		queue_redraw()
 
 
 func _draw() -> void:
-	if is_flame:
+	if is_laser:
+		_draw_laser_beam()
+	elif is_flame:
 		_draw_flame_stream()
 	elif weapon_gear == 5:
 		_draw_spoon_projectile()
@@ -45,6 +48,24 @@ func _draw_spoon_projectile() -> void:
 		Vector2(-10.0, 0.0), Vector2(-5.0, 3.0), Vector2(4.0, 4.0)
 	]), Color(0.79, 0.88, 0.92))
 	draw_line(Vector2(-4.0, 0.0), Vector2(8.0, 0.0), Color(1.0, 1.0, 1.0), 1.5, true)
+
+
+func _draw_laser_beam() -> void:
+	var pulse := sin(animation_phase) * 3.0
+	draw_set_transform(Vector2.ZERO, velocity.angle())
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-38.0, -22.0), Vector2(8.0, -28.0),
+		Vector2(280.0, -19.0 - pulse), Vector2(280.0, 19.0 + pulse),
+		Vector2(8.0, 28.0), Vector2(-38.0, 22.0)
+	]), Color(0.24, 0.55, 1.0, 0.38))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(-30.0, -12.0), Vector2(8.0, -16.0),
+		Vector2(268.0, -9.0 - pulse * 0.6), Vector2(268.0, 9.0 + pulse * 0.6),
+		Vector2(8.0, 16.0), Vector2(-30.0, 12.0)
+	]), Color(0.38, 0.35, 1.0, 0.8))
+	draw_line(Vector2(-25.0, 0.0), Vector2(265.0, 0.0), Color(0.82, 0.96, 1.0, 0.95), 7.0 + pulse * 0.4, true)
+	draw_line(Vector2(5.0, 0.0), Vector2(270.0, 0.0), Color.WHITE, 2.0, true)
+	draw_set_transform(Vector2.ZERO, 0.0)
 
 
 func _draw_flame_stream() -> void:

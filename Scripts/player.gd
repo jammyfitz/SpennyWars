@@ -39,7 +39,7 @@ func _draw() -> void:
 	if gear_level >= 5:
 		draw_circle(Vector2(0.0, 1.0), 15.0, Color(0.02, 0.03, 0.06, 0.3))
 		_draw_full_spoon()
-		_draw_spoon_cannon(forward, Vector2(11.0, -20.0) + forward * 9.0)
+		_draw_laser_cannon(forward, Vector2(11.0, -20.0) + forward * 9.0)
 		draw_string(ThemeDB.fallback_font, Vector2(-22.0, -66.0), "Spenny",
 			HORIZONTAL_ALIGNMENT_CENTER, -1.0, 13, Color(0.9, 0.95, 1.0))
 		return
@@ -149,18 +149,23 @@ func _draw_flamethrower(forward: Vector2, grip: Vector2) -> void:
 	draw_circle(grip - forward * 2.0, 4.0, Color(0.24, 0.52, 0.85))
 
 
-func _draw_spoon_cannon(forward: Vector2, grip: Vector2) -> void:
+func _draw_laser_cannon(forward: Vector2, grip: Vector2) -> void:
 	var side := forward.orthogonal()
-	var muzzle := grip + forward * 33.0
+	var muzzle := grip + forward * 46.0
 	draw_colored_polygon(PackedVector2Array([
-		grip - side * 8.0, grip + forward * 8.0 - side * 7.0,
-		muzzle - side * 7.0, muzzle + side * 7.0,
-		grip + forward * 8.0 + side * 7.0, grip + side * 8.0
-	]), Color(0.52, 0.59, 0.63))
-	draw_line(grip - side * 4.0, muzzle - side * 4.0, Color(0.91, 0.95, 0.96), 2.0, true)
-	draw_line(grip + side * 4.0, muzzle + side * 4.0, Color(0.91, 0.95, 0.96), 2.0, true)
-	draw_arc(muzzle + forward * 2.0, 8.0, 0.0, TAU, 20, Color(0.98, 0.68, 0.18), 4.0, true)
-	draw_line(grip + forward * 6.0, grip + forward * 6.0 + side * 12.0, Color(0.38, 0.94, 1.0), 3.0, true)
+		grip - side * 11.0, grip + forward * 9.0 - side * 9.0,
+		muzzle - side * 12.0, muzzle + side * 12.0,
+		grip + forward * 9.0 + side * 9.0, grip + side * 11.0
+	]), Color(0.20, 0.27, 0.48))
+	draw_colored_polygon(PackedVector2Array([
+		grip + forward * 13.0 - side * 5.0, muzzle - side * 7.0,
+		muzzle + side * 7.0, grip + forward * 13.0 + side * 5.0
+	]), Color(0.13, 0.18, 0.32))
+	draw_line(grip + forward * 13.0 - side * 3.0, muzzle - side * 3.0, Color(0.35, 0.78, 1.0), 2.5, true)
+	draw_line(grip + forward * 13.0 + side * 3.0, muzzle + side * 3.0, Color(0.35, 0.78, 1.0), 2.5, true)
+	draw_arc(muzzle, 11.0, 0.0, TAU, 24, Color(0.36, 0.87, 1.0), 5.0, true)
+	draw_arc(muzzle, 6.0, 0.0, TAU, 20, Color(0.94, 0.97, 1.0), 3.0, true)
+	draw_line(grip + forward * 8.0, grip + forward * 8.0 + side * 18.0, Color(0.55, 0.39, 0.96), 4.0, true)
 
 
 func _draw_spoon_badge(center: Vector2, size: float) -> void:

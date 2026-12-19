@@ -3,6 +3,7 @@ extends Node2D
 const PLAYER_SCRIPT = preload("res://Scripts/player.gd")
 const JAMMY_SCRIPT = preload("res://Scripts/jammy_variant.gd")
 const PULSE_SCRIPT = preload("res://Scripts/pulse_shot.gd")
+const XP_POPUP_SCRIPT = preload("res://Scripts/xp_popup.gd")
 const BACKGROUND_MUSIC = preload("res://Audio/SpennyWarsTheme.wav")
 const SOUND_BULLET_SHOT = preload("res://Audio/SfxBulletShot.wav")
 const SOUND_JAMMY_HIT = preload("res://Audio/SfxJammyHit.wav")
@@ -23,8 +24,8 @@ const MAX_PLAYER_LEVEL := MAX_GEAR_LEVEL * PLAYER_LEVELS_PER_GEAR
 const MAX_PLAYER_LEVEL_UPS_PER_GAME_LEVEL := 5
 const BASE_MAX_HEALTH := 100
 const MAX_HEALTH_PER_LEVEL := 10
-const CUDDLE_DAMAGE := 20
 const SPIKE_DAMAGE := 25
+const JAMMY_SEPARATION_DISTANCE := 48.0
 const PUDDLE_SPEED_MULTIPLIER := 0.55
 const BASE_PUDDLE_ZONES := [
 	Vector4(650.0, 1075.0, 70.0, 38.0), Vector4(1030.0, 1140.0, 70.0, 38.0),
@@ -37,6 +38,9 @@ const BASE_SPIKE_POSITIONS := [
 	Vector2(1840.0, 1185.0), Vector2(2240.0, 1000.0), Vector2(2650.0, 1170.0)
 ]
 const MAX_ADDITIONAL_HAZARDS := 24
+const JAMMY_SPAWN_EDGE := 0
+const JAMMY_SPAWN_GROUND := 1
+const JAMMY_SPAWN_SKY := 2
 const PLANTER_POSITIONS := [
 	Vector2(520.0, 620.0), Vector2(840.0, 1560.0), Vector2(1100.0, 520.0),
 	Vector2(1420.0, 1640.0), Vector2(1740.0, 600.0), Vector2(2050.0, 1580.0),
@@ -578,7 +582,7 @@ func _fire_interval_for_gear() -> float:
 		4:
 			return 0.075
 		5:
-			return 0.12
+			return 0.3
 		_:
 			return 0.15
 
@@ -594,14 +598,14 @@ func _fire_weapon() -> void:
 		4:
 			_spawn_gear_projectile(forward.rotated(randf_range(-0.07, 0.07)), Vector2.ZERO, 1.5, 470.0, 0.9, true)
 		5:
-			_spawn_gear_projectile(forward, Vector2.ZERO, 4.0, 700.0, 1.5, false)
+			_spawn_gear_projectile(forward, Vector2.ZERO, 1000.0, 1900.0, 2.4, false, true)
 		2:
 			_spawn_gear_projectile(forward, Vector2.ZERO, 2.0, 620.0, 1.5, false)
 		_:
 			_spawn_gear_projectile(forward, Vector2.ZERO, 1.0, 540.0, 1.5, false)
 
 
-func _spawn_gear_projectile(direction: Vector2, offset: Vector2, damage: float, speed: float, lifetime: float, is_flame: bool) -> void:
+func _spawn_gear_projectile(direction: Vector2, offset: Vector2, damage: float, speed: float, lifetime: float, is_flame: bool, is_laser: bool = false) -> void:
 	var pulse = PULSE_SCRIPT.new()
 	pulse.position = player.position + Vector2(0.0, -23.0) + player.aim_direction * 28.0 + offset
 	pulse.damage = damage
@@ -609,11 +613,13 @@ func _spawn_gear_projectile(direction: Vector2, offset: Vector2, damage: float, 
 	pulse.lifetime = lifetime
 	pulse.weapon_gear = player.gear_level
 	pulse.is_flame = is_flame
+	pulse.is_laser = is_laser
 	add_child(pulse)
 	pulse_shots.append(pulse)
 
 
 func _spawn_jammy(screen_size: Vector2) -> void:
+	var spawn_style := randi_range(JAMMY_SPAWN_EDGE, JAMMY_SPAWN_SKY)
 	var half_view := screen_size * 0.5 + Vector2(28.0, 28.0)
 	var valid_sides: Array[int] = []
 	if player.position.x - half_view.x > 24.0:
@@ -625,34 +631,44 @@ func _spawn_jammy(screen_size: Vector2) -> void:
 	if player.position.y + half_view.y < WORLD_SIZE.y - 24.0:
 		valid_sides.append(3)
 
-	var position := Vector2.ZERO
-	match valid_sides.pick_random():
-		0:
-			position = Vector2(
-				player.position.x - half_view.x,
-				randf_range(player.position.y - half_view.y, player.position.y + half_view.y)
-			)
-		1:
-			position = Vector2(
-				player.position.x + half_view.x,
-				randf_range(player.position.y - half_view.y, player.position.y + half_view.y)
-			)
-		2:
-			position = Vector2(
-				randf_range(player.position.x - half_view.x, player.position.x + half_view.x),
-				player.position.y - half_view.y
-			)
-		_:
-			position = Vector2(
-				randf_range(player.position.x - half_view.x, player.position.x + half_view.x),
-				player.position.y + half_view.y
-			)
-	position.x = clampf(position.x, 24.0, WORLD_SIZE.x - 24.0)
-	position.y = clampf(position.y, 24.0, WORLD_SIZE.y - 24.0)
+	if spawn_style == JAMMY_SPAWN_EDGE and valid_sides.is_empty():
+		spawn_style = randi_range(JAMMY_SPAWN_GROUND, JAMMY_SPAWN_SKY)
+
+	var position: Vector2
+	if spawn_style == JAMMY_SPAWN_EDGE:
+		match valid_sides.pick_random():
+			0:
+				position = Vector2(
+					player.position.x - half_view.x,
+					randf_range(player.position.y - half_view.y, player.position.y + half_view.y)
+				)
+			1:
+				position = Vector2(
+					player.position.x + half_view.x,
+					randf_range(player.position.y - half_view.y, player.position.y + half_view.y)
+				)
+			2:
+				position = Vector2(
+					randf_range(player.position.x - half_view.x, player.position.x + half_view.x),
+					player.position.y - half_view.y
+				)
+			_:
+				position = Vector2(
+					randf_range(player.position.x - half_view.x, player.position.x + half_view.x),
+					player.position.y + half_view.y
+				)
+	else:
+		var angle := randf_range(0.0, TAU)
+		var spawn_offset := Vector2(cos(angle) * randf_range(260.0, 420.0), sin(angle) * randf_range(180.0, 250.0))
+		position = player.position + spawn_offset
+
+	position.x = clampf(position.x, 40.0, WORLD_SIZE.x - 40.0)
+	position.y = clampf(position.y, 40.0, WORLD_SIZE.y - 40.0)
 
 	var jammy = JAMMY_SCRIPT.new()
 	jammy.position = position
 	jammy.configure(randi_range(0, 2), player_level, game_level)
+	jammy.begin_spawn(spawn_style)
 	add_child(jammy)
 	jammies.append(jammy)
 
@@ -664,7 +680,32 @@ func _move_jammies(delta: float) -> void:
 			jammy.queue_free()
 			jammies.remove_at(index)
 			continue
-		jammy.move_towards(player.position, delta)
+
+		var crowd_separation := Vector2.ZERO
+		if not jammy.is_going_home:
+			crowd_separation = _jammy_separation_for(index)
+		jammy.move_towards(player.position, delta, crowd_separation)
+
+
+func _jammy_separation_for(jammy_index: int) -> Vector2:
+	var jammy = jammies[jammy_index]
+	var separation := Vector2.ZERO
+	for other_index in range(jammies.size()):
+		var other = jammies[other_index]
+		if other_index == jammy_index or other.is_dissolving:
+			continue
+		var offset: Vector2 = jammy.position - other.position
+		var distance := offset.length()
+		if distance < JAMMY_SEPARATION_DISTANCE:
+			if distance <= 0.001:
+				var side := 1.0 if jammy_index > other_index else -1.0
+				var pair_angle := TAU * float(mini(jammy_index, other_index) + 1) / float(jammies.size())
+				offset = Vector2.RIGHT.rotated(pair_angle) * side
+				distance = 0.001
+			separation += offset.normalized() * (
+				(JAMMY_SEPARATION_DISTANCE - distance) / JAMMY_SEPARATION_DISTANCE
+			)
+	return separation
 
 
 func _move_pulse_shots(delta: float, screen_size: Vector2) -> void:
@@ -680,34 +721,58 @@ func _move_pulse_shots(delta: float, screen_size: Vector2) -> void:
 func _check_collisions() -> void:
 	for pulse_index in range(pulse_shots.size() - 1, -1, -1):
 		var pulse = pulse_shots[pulse_index]
+		var laser_direction: Vector2 = pulse.velocity.normalized()
+		var laser_start: Vector2 = pulse.position - laser_direction * 30.0
+		var laser_end: Vector2 = pulse.position + laser_direction * 280.0
 		for jammy_index in range(jammies.size() - 1, -1, -1):
 			var jammy = jammies[jammy_index]
-			var hit_radius := 55.0 if pulse.is_flame else 28.0
-			if jammy.is_going_home or pulse.position.distance_to(jammy.position + Vector2(0.0, -23.0)) > hit_radius:
+			if jammy.is_going_home:
 				continue
 
-			pulse.queue_free()
-			pulse_shots.remove_at(pulse_index)
+			var target: Vector2 = jammy.position + Vector2(0.0, -23.0)
+			var hit := false
+			if pulse.is_laser:
+				var beam := laser_end - laser_start
+				var beam_position := clampf((target - laser_start).dot(beam) / beam.length_squared(), 0.0, 1.0)
+				hit = target.distance_to(laser_start + beam * beam_position) <= 58.0
+			else:
+				var hit_radius := 55.0 if pulse.is_flame else 28.0
+				hit = pulse.position.distance_to(target) <= hit_radius
+			if not hit:
+				continue
+
+			if not pulse.is_laser:
+				pulse.queue_free()
+				pulse_shots.remove_at(pulse_index)
 			jammy.take_hit(pulse.damage)
 			if jammy.health <= 0.0:
 				_play_sound_effect(SOUND_JAMMY_DISSOLVE, -8.0)
 				jammy.send_home()
+				_show_experience_popup(jammy.position, jammy.experience_reward)
 				score += 1
 				_award_kill_experience(jammy.experience_reward)
 			else:
 				_play_sound_effect(SOUND_JAMMY_HIT, -12.0)
-			break
+			if not pulse.is_laser:
+				break
 
 	for index in range(jammies.size() - 1, -1, -1):
 		var jammy = jammies[index]
 		if jammy.is_going_home:
 			continue
 		if player.position.distance_to(jammy.position) <= 34.0 and hit_cooldown <= 0.0:
-			hit_cooldown = 1.0
+			hit_cooldown = 0.65
 			jammy.bounce_away_from(player.position)
-			_take_damage(CUDDLE_DAMAGE)
+			_take_damage(jammy.contact_damage)
 			if not is_playing:
 				return
+
+
+func _show_experience_popup(position: Vector2, amount: int) -> void:
+	var popup = XP_POPUP_SCRIPT.new()
+	popup.position = position + Vector2(0.0, -58.0)
+	popup.amount = amount
+	add_child(popup)
 
 
 func _movement_speed_multiplier() -> float:
