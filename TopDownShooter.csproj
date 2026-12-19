@@ -1,0 +1,17 @@
+<Project Sdk="Godot.NET.Sdk/4.4.1">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="Scripts\game.gd" />
+    <None Include="Scripts\jammy_variant.gd" />
+    <None Include="Scripts\player.gd" />
+    <None Include="Scripts\pulse_shot.gd" />
+    <None Include="Scripts\xp_popup.gd" />
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="Properties\" />
+    <Folder Include="Tests\" />
+  </ItemGroup>
+</Project>
