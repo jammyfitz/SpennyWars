@@ -5,6 +5,7 @@ const ANGRY := 1
 const STRONG := 2
 const CLEVER := 3
 const JAMMYTRON := 4
+const FORK := 5
 const SPAWN_EDGE := 0
 const SPAWN_GROUND := 1
 const SPAWN_SKY := 2
@@ -24,6 +25,10 @@ const JAMMYTRON_SHOT_INTERVAL := 2.4
 const JAMMYTRON_SHOT_DAMAGE := 45
 const JAMMYTRON_SHOT_SPEED := 190.0
 const JAMMYTRON_SHOT_RADIUS := 13.0
+const FORK_BASE_HEALTH := 6000.0
+const FORK_HEALTH_PER_GAME_LEVEL := 300.0
+const FORK_BASE_SPEED := 155.0
+const FORK_BASE_CONTACT_DAMAGE := 70
 const BASE_CUDDLE_DAMAGE := 35
 const CUDDLE_DAMAGE_PER_GAME_LEVEL := 5
 const ANGRY_DAMAGE_MULTIPLIER := 0.6
@@ -34,6 +39,7 @@ const CUDDLE_ANIMATION_DURATION := 0.48
 
 var variant_type := NORMAL
 var health := BASE_HEALTH
+var max_health := BASE_HEALTH
 var contact_damage := BASE_CUDDLE_DAMAGE
 var experience_reward := BASE_EXPERIENCE_REWARD
 var move_speed := BASE_MOVE_SPEED
@@ -57,7 +63,7 @@ var cuddle_facing := Vector2.LEFT
 
 
 func configure(look: int, player_level: int = 1, game_level: int = 1) -> void:
-	variant_type = clampi(look, NORMAL, JAMMYTRON)
+	variant_type = clampi(look, NORMAL, FORK)
 	var player_levels_above_start := maxi(0, player_level - 1)
 	var game_levels_above_start := maxi(0, game_level - 1)
 	health = (BASE_HEALTH
@@ -87,6 +93,13 @@ func configure(look: int, player_level: int = 1, game_level: int = 1) -> void:
 			hair_color = Color(0.19, 0.12, 0.32)
 			health *= JAMMYTRON_HEALTH_MULTIPLIER
 			move_speed *= JAMMYTRON_SPEED_MULTIPLIER
+		FORK:
+			body_color = Color(0.82, 0.055, 0.12)
+			hair_color = Color(0.34, 0.025, 0.07)
+			health = FORK_BASE_HEALTH + game_levels_above_start * FORK_HEALTH_PER_GAME_LEVEL
+			move_speed = FORK_BASE_SPEED + game_levels_above_start * 3.0
+			contact_damage = FORK_BASE_CONTACT_DAMAGE + game_levels_above_start * 5
+	max_health = health
 	queue_redraw()
 
 
@@ -184,7 +197,7 @@ func _draw() -> void:
 	if is_dissolving:
 		_draw_dissolve_sparks()
 
-	var visual_scale := 1.15 if variant_type == STRONG else 1.0
+	var visual_scale := 1.65 if variant_type == FORK else (1.15 if variant_type == STRONG else 1.0)
 	if is_spawning:
 		var progress := spawn_progress * spawn_progress * (3.0 - 2.0 * spawn_progress)
 		visual_scale *= lerpf(0.55, 1.0, progress)
@@ -202,6 +215,13 @@ func _draw() -> void:
 		draw_set_transform(Vector2(0.0, arrival_offset), 0.0, Vector2.ONE * visual_scale)
 	else:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * visual_scale)
+
+	if variant_type == FORK:
+		_draw_fork_boss()
+		draw_string(ThemeDB.fallback_font, Vector2(-30.0, -72.0), "FORK",
+			HORIZONTAL_ALIGNMENT_CENTER, 60.0, 16, Color(1.0, 0.35, 0.42))
+		draw_set_transform(Vector2.ZERO, 0.0)
+		return
 
 	var stride := sin(walk_phase) * 7.0 if is_walking else 0.0
 	var trousers := _flash_color(Color(0.18, 0.21, 0.29))
@@ -262,6 +282,25 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font, Vector2(-28.0, -62.0), "JAMMYTRON",
 			HORIZONTAL_ALIGNMENT_CENTER, 56.0, 9, Color(0.84, 0.55, 1.0))
 	draw_set_transform(Vector2.ZERO, 0.0)
+
+
+func _draw_fork_boss() -> void:
+	var red := _flash_color(Color(0.86, 0.035, 0.1))
+	var dark_red := _flash_color(Color(0.38, 0.012, 0.045))
+	_draw_limb(Vector2(0.0, -57.0), Vector2(0.0, -5.0), 13.0, dark_red)
+	_draw_limb(Vector2(0.0, -60.0), Vector2(0.0, -5.0), 8.0, red)
+	_draw_limb(Vector2(-15.0, -61.0), Vector2(15.0, -61.0), 10.0, dark_red)
+	_draw_limb(Vector2(-14.0, -61.0), Vector2(14.0, -61.0), 6.0, red)
+	for tine_x in [-12.0, -4.0, 4.0, 12.0]:
+		var tine_base := Vector2(tine_x, -61.0)
+		var tine_tip := Vector2(tine_x * 0.8, -94.0)
+		_draw_limb(tine_base, tine_tip, 6.0, dark_red)
+		_draw_limb(tine_base, tine_tip, 3.5, red)
+		draw_colored_polygon(PackedVector2Array([
+			tine_tip + Vector2(-2.0, 1.0), tine_tip + Vector2(0.0, -8.0), tine_tip + Vector2(2.0, 1.0)
+		]), red)
+	_draw_ellipse(Vector2(-3.0, -30.0), Vector2(2.0, 2.8), Color(1.0, 0.82, 0.24))
+	_draw_ellipse(Vector2(3.0, -30.0), Vector2(2.0, 2.8), Color(1.0, 0.82, 0.24))
 
 
 func _draw_cuddle_arms(skin: Color) -> void:

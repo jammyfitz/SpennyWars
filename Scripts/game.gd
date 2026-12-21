@@ -17,10 +17,13 @@ const PLAYER_START_POSITION := WORLD_SIZE / 2.0
 const OBJECTIVE_MIN_START_DISTANCE := 800.0
 const OBJECTIVE_MIN_SEPARATION := 1200.0
 const CASH_AMOUNT := 1000
-const JAMMYTRON_INTERVAL := 100
+const JAMMYTRON_INTERVAL := 20
 const CASH_BAG_VALUES: Array[int] = [333, 333, 334]
-const BANK_BAG_PICKUP_RADIUS := 30.0
-const BANK_BAG_OFFSETS: Array[Vector2] = [Vector2(-66.0, 153.0), Vector2(0.0, 153.0), Vector2(66.0, 153.0)]
+const BANK_BAG_PICKUP_RADIUS := 34.0
+const BANK_BAG_OFFSETS: Array[Vector2] = [Vector2(-92.0, 154.0), Vector2(0.0, 154.0), Vector2(92.0, 154.0)]
+const BANK_SECURITY_PANEL_OFFSET := Vector2(230.0, 110.0)
+const BANK_SECURITY_PANEL_RADIUS := 52.0
+const BANK_ENTRY_BOUNDS := Rect2(Vector2(-190.0, -215.0), Vector2(380.0, 430.0))
 const COMPLETION_JINGLE_SAMPLE_RATE := 22050
 const COMPLETION_JINGLE_DURATION := 0.78
 const MAX_GEAR_LEVEL := 5
@@ -60,6 +63,8 @@ var background_music: AudioStreamPlayer
 var bank_position := Vector2.ZERO
 var extraction_position := Vector2.ZERO
 var bank_bags_collected: Array[int] = []
+var bank_lasers_disabled := false
+var fork_spawned := false
 var level_puddle_zones: Array[Vector4] = []
 var level_spike_positions: Array[Vector2] = []
 var score_label: Label
@@ -73,6 +78,7 @@ var overlay_message: Label
 var overlay_button: Button
 var is_playing := false
 var level_complete := false
+var game_completed := false
 var game_level := 1
 var score := 0
 var jammies_spawned_total := 0
@@ -109,7 +115,7 @@ func _ready() -> void:
 	_start_background_music()
 	_show_overlay(
 		"SpennyWars",
-		"Find the bank, collect £1,000, then locate the helicopter to extract. Puddles slow you down; floor spikes and Jammy cuddles reduce your health.",
+		"Find the bank, disable its entrance lasers at the outside control panel, collect £1,000, then locate the helicopter to extract. Puddles slow you down; floor spikes and Jammy cuddles reduce your health.",
 		"Start"
 	)
 	queue_redraw()
@@ -155,7 +161,9 @@ func _process(delta: float) -> void:
 		movement.x += 1.0
 
 	player.aim_at(get_global_mouse_position())
+	var previous_player_position: Vector2 = player.position
 	player.move_player(movement, delta, _movement_speed_multiplier())
+	_constrain_player_to_bank(previous_player_position)
 
 	var screen_size := get_viewport_rect().size
 	player.position = Vector2(
@@ -189,6 +197,7 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	_draw_floor(WORLD_SIZE)
 	_draw_bank()
+	_draw_fork_health_bar()
 	_draw_extraction()
 	for planter in PLANTER_POSITIONS:
 		_draw_planter(planter)
@@ -246,24 +255,62 @@ func _draw_spike_trap(center: Vector2) -> void:
 
 
 func _draw_bank() -> void:
-	var building := Rect2(bank_position - Vector2(92.0, 120.0), Vector2(184.0, 240.0))
-	draw_rect(building.grow(8.0), Color(0.055, 0.07, 0.08))
+	var building := Rect2(bank_position - Vector2(180.0, 205.0), Vector2(360.0, 410.0))
+	draw_rect(building.grow(12.0), Color(0.055, 0.07, 0.08))
 	draw_rect(building, Color(0.88, 0.9, 0.89))
-	draw_rect(Rect2(building.position + Vector2(10.0, 10.0), Vector2(164.0, 220.0)), Color(0.96, 0.97, 0.94))
+	draw_rect(Rect2(building.position + Vector2(14.0, 14.0), Vector2(332.0, 382.0)), Color(0.96, 0.97, 0.94))
 	draw_colored_polygon(PackedVector2Array([
-		bank_position + Vector2(-105.0, -104.0), bank_position + Vector2(0.0, -145.0),
-		bank_position + Vector2(105.0, -104.0)
+		bank_position + Vector2(-198.0, -180.0), bank_position + Vector2(0.0, -258.0),
+		bank_position + Vector2(198.0, -180.0)
 	]), Color(0.84, 0.87, 0.86))
-	draw_rect(Rect2(bank_position + Vector2(-59.0, -62.0), Vector2(118.0, 182.0)), Color(0.25, 0.33, 0.35))
-	draw_rect(Rect2(bank_position + Vector2(-49.0, -52.0), Vector2(98.0, 162.0)), Color(0.12, 0.19, 0.21))
-	for pillar_x in [-43.0, 18.0]:
-		draw_rect(Rect2(bank_position + Vector2(pillar_x, -55.0), Vector2(25.0, 166.0)), Color(1.0, 1.0, 0.98))
-		draw_rect(Rect2(bank_position + Vector2(pillar_x - 4.0, -58.0), Vector2(33.0, 8.0)), Color(0.88, 0.9, 0.89))
-		draw_rect(Rect2(bank_position + Vector2(pillar_x - 4.0, 108.0), Vector2(33.0, 8.0)), Color(0.88, 0.9, 0.89))
-	draw_string(ThemeDB.fallback_font, bank_position + Vector2(-28.0, -83.0), "BANK", HORIZONTAL_ALIGNMENT_CENTER, 56.0, 16, Color(0.12, 0.19, 0.21))
-	for bag_index in range(BANK_BAG_OFFSETS.size()):
-		if bag_index not in bank_bags_collected:
-			_draw_money_bag(bank_position + BANK_BAG_OFFSETS[bag_index])
+	draw_rect(Rect2(bank_position + Vector2(-124.0, -140.0), Vector2(248.0, 342.0)), Color(0.25, 0.33, 0.35))
+	draw_rect(Rect2(bank_position + Vector2(-108.0, -124.0), Vector2(216.0, 326.0)), Color(0.12, 0.19, 0.21))
+	for pillar_x in [-91.0, 66.0]:
+		draw_rect(Rect2(bank_position + Vector2(pillar_x, -126.0), Vector2(25.0, 312.0)), Color(1.0, 1.0, 0.98))
+		draw_rect(Rect2(bank_position + Vector2(pillar_x - 5.0, -132.0), Vector2(35.0, 10.0)), Color(0.88, 0.9, 0.89))
+		draw_rect(Rect2(bank_position + Vector2(pillar_x - 5.0, 182.0), Vector2(35.0, 10.0)), Color(0.88, 0.9, 0.89))
+	draw_string(ThemeDB.fallback_font, bank_position + Vector2(-35.0, -166.0), "FIRST NATIONAL BANK", HORIZONTAL_ALIGNMENT_CENTER, 70.0, 18, Color(0.12, 0.19, 0.21))
+	_draw_bank_security_panel()
+	_draw_bank_laser_gate()
+	if bank_lasers_disabled:
+		for bag_index in range(BANK_BAG_OFFSETS.size()):
+			if bag_index not in bank_bags_collected:
+				_draw_money_bag(bank_position + BANK_BAG_OFFSETS[bag_index])
+
+
+func _draw_bank_security_panel() -> void:
+	var panel_position := bank_position + BANK_SECURITY_PANEL_OFFSET
+	var panel_color := Color(0.22, 0.9, 0.48) if bank_lasers_disabled else Color(0.95, 0.2, 0.15)
+	draw_rect(Rect2(panel_position - Vector2(17.0, 22.0), Vector2(34.0, 44.0)), Color(0.12, 0.15, 0.18))
+	draw_rect(Rect2(panel_position - Vector2(12.0, 17.0), Vector2(24.0, 34.0)), panel_color)
+	draw_circle(panel_position + Vector2(0.0, -8.0), 4.0, Color(1.0, 0.95, 0.8))
+	if player.position.distance_to(panel_position) <= BANK_SECURITY_PANEL_RADIUS * 2.5 and not bank_lasers_disabled:
+		draw_arc(panel_position, 29.0, 0.0, TAU, 28, Color(1.0, 0.32, 0.22, 0.82), 2.0, true)
+
+
+func _draw_bank_laser_gate() -> void:
+	if bank_lasers_disabled:
+		return
+	var gate_y := bank_position.y + 105.0
+	var beam_color := Color(1.0, 0.15, 0.12, 0.92)
+	for beam_offset in [-16.0, 0.0, 16.0]:
+		var beam_y: float = gate_y + float(beam_offset)
+		draw_line(Vector2(bank_position.x - 104.0, beam_y), Vector2(bank_position.x + 104.0, beam_y), beam_color, 3.5, true)
+		draw_line(Vector2(bank_position.x - 104.0, beam_y), Vector2(bank_position.x + 104.0, beam_y), Color(1.0, 0.72, 0.68, 0.72), 1.0, true)
+	for emitter_x in [-110.0, 110.0]:
+		draw_circle(Vector2(bank_position.x + emitter_x, gate_y), 8.0, Color(0.36, 0.08, 0.08))
+		draw_circle(Vector2(bank_position.x + emitter_x, gate_y), 4.0, beam_color)
+
+
+func _draw_fork_health_bar() -> void:
+	for jammy in jammies:
+		if jammy.variant_type != JAMMY_SCRIPT.FORK or jammy.is_going_home:
+			continue
+		var bar_position: Vector2 = jammy.position + Vector2(-62.0, -174.0)
+		draw_rect(Rect2(bar_position, Vector2(124.0, 10.0)), Color(0.12, 0.035, 0.04, 0.9))
+		var health_fraction: float = clampf(jammy.health / jammy.max_health, 0.0, 1.0)
+		draw_rect(Rect2(bar_position + Vector2(2.0, 2.0), Vector2(120.0 * health_fraction, 6.0)), Color(0.95, 0.12, 0.2))
+		draw_string(ThemeDB.fallback_font, bar_position + Vector2(0.0, -6.0), "FORK — BOSS", HORIZONTAL_ALIGNMENT_CENTER, 124.0, 10, Color(1.0, 0.62, 0.68))
 
 
 func _draw_money_bag(center: Vector2) -> void:
@@ -415,6 +462,11 @@ func _start_game() -> void:
 		game_level += 1
 		level_complete = false
 	else:
+		for jammy in jammies:
+			jammy.queue_free()
+		jammies.clear()
+		fork_spawned = false
+		game_completed = false
 		game_level = 1
 		score = 0
 		jammies_spawned_total = 0
@@ -438,11 +490,15 @@ func _begin_level() -> void:
 	if not background_music.playing:
 		background_music.play()
 	bank_bags_collected.clear()
-	for jammy in jammies:
+	bank_lasers_disabled = false
+	for jammy_index in range(jammies.size() - 1, -1, -1):
+		var jammy = jammies[jammy_index]
+		if jammy.variant_type == JAMMY_SCRIPT.FORK and not jammy.is_going_home:
+			continue
 		jammy.queue_free()
+		jammies.remove_at(jammy_index)
 	for pulse in pulse_shots:
 		pulse.queue_free()
-	jammies.clear()
 	pulse_shots.clear()
 	player_level_ups_this_game_level = 0
 	player.position = PLAYER_START_POSITION
@@ -452,6 +508,7 @@ func _begin_level() -> void:
 	hit_cooldown = 0.0
 	spike_cooldown = 0.0
 	is_playing = true
+	_spawn_fork_boss_if_ready()
 	overlay.visible = false
 	_update_score_label()
 	_update_objective_label()
@@ -509,8 +566,8 @@ func _is_hazard_location_clear(candidate: Vector2, separation: float) -> bool:
 
 func _randomize_objective_positions() -> bool:
 	var candidates: Array[Vector2] = []
-	for x in range(160, int(WORLD_SIZE.x) - 160, 160):
-		for y in range(160, int(WORLD_SIZE.y) - 160, 160):
+	for x in range(320, int(WORLD_SIZE.x) - 320, 160):
+		for y in range(320, int(WORLD_SIZE.y) - 320, 160):
 			var candidate := Vector2(x, y)
 			if candidate.distance_to(PLAYER_START_POSITION) >= OBJECTIVE_MIN_START_DISTANCE and _is_objective_location_clear(candidate):
 				candidates.append(candidate)
@@ -532,13 +589,13 @@ func _randomize_objective_positions() -> bool:
 
 func _is_objective_location_clear(candidate: Vector2) -> bool:
 	for puddle in level_puddle_zones:
-		if (candidate - Vector2(puddle.x, puddle.y)).length() < 190.0:
+		if (candidate - Vector2(puddle.x, puddle.y)).length() < 300.0:
 			return false
 	for spike in level_spike_positions:
-		if candidate.distance_to(spike) < 150.0:
+		if candidate.distance_to(spike) < 260.0:
 			return false
 	for planter in PLANTER_POSITIONS:
-		if candidate.distance_to(planter) < 170.0:
+		if candidate.distance_to(planter) < 280.0:
 			return false
 	return true
 
@@ -556,6 +613,14 @@ func _try_objective_interaction() -> void:
 
 
 func _interact_with_objective() -> void:
+	var security_panel_position := bank_position + BANK_SECURITY_PANEL_OFFSET
+	if not bank_lasers_disabled:
+		if player.position.distance_to(security_panel_position) <= BANK_SECURITY_PANEL_RADIUS:
+			bank_lasers_disabled = true
+			_play_sound_effect(SOUND_CASH_PICKUP)
+			_update_objective_label()
+			queue_redraw()
+		return
 	if bank_bags_collected.size() < BANK_BAG_OFFSETS.size():
 		for bag_index in range(BANK_BAG_OFFSETS.size()):
 			if bag_index in bank_bags_collected:
@@ -576,6 +641,15 @@ func _interact_with_objective() -> void:
 
 func _update_objective_label() -> void:
 	var level_prefix := "Level %d — " % game_level
+	if not bank_lasers_disabled:
+		var security_panel_position := bank_position + BANK_SECURITY_PANEL_OFFSET
+		if player.position.distance_to(security_panel_position) <= BANK_SECURITY_PANEL_RADIUS:
+			objective_label.text = level_prefix + "Press E to disable the bank's laser security"
+		elif player.position.distance_to(bank_position) <= 360.0:
+			objective_label.text = level_prefix + "Bank locked: find the outside control panel and disable its lasers"
+		else:
+			objective_label.text = level_prefix + "Objective 1/2: Find the bank and disable its laser security"
+		return
 	if bank_bags_collected.size() < BANK_BAG_OFFSETS.size():
 		var nearby_bag := -1
 		for bag_index in range(BANK_BAG_OFFSETS.size()):
@@ -599,6 +673,27 @@ func _update_objective_label() -> void:
 		objective_label.text = level_prefix + "Cash secured: £%s — press E to extract" % _format_money(cash_collected)
 	else:
 		objective_label.text = level_prefix + "Objective 2/2: Find the helicopter with £%s" % _format_money(cash_collected)
+
+
+func _complete_game() -> void:
+	is_playing = false
+	level_complete = false
+	game_completed = true
+	if background_music.finished.is_connected(_restart_background_music):
+		background_music.finished.disconnect(_restart_background_music)
+	background_music.stop()
+	_play_completion_jingle()
+	var secured_cash := cash_collected
+	cash_balance += secured_cash
+	cash_collected = 0
+	_update_score_label()
+	_show_overlay(
+		"SpennyWars complete!",
+		"Spenny defeated Fork and saved the day! You banked £%s. Wallet: £%s." % [
+			_format_money(secured_cash), _format_money(cash_balance)
+		],
+		"Play again"
+	)
 
 
 func _complete_level() -> void:
@@ -661,7 +756,7 @@ func _fire_interval_for_gear() -> float:
 		2:
 			return 0.085
 		3:
-			return 0.16
+			return 0.14
 		4:
 			return 0.075
 		5:
@@ -760,6 +855,32 @@ func _spawn_jammy(screen_size: Vector2) -> void:
 	jammies.append(jammy)
 
 
+func _spawn_fork_boss_if_ready() -> void:
+	if fork_spawned or player.gear_level < MAX_GEAR_LEVEL:
+		return
+	var angle := randf_range(0.0, TAU)
+	var spawn_position := player.position + Vector2(cos(angle), sin(angle)) * 460.0
+	spawn_position.x = clampf(spawn_position.x, 100.0, WORLD_SIZE.x - 100.0)
+	spawn_position.y = clampf(spawn_position.y, 100.0, WORLD_SIZE.y - 100.0)
+	var fork = JAMMY_SCRIPT.new()
+	fork.position = spawn_position
+	fork.configure(JAMMY_SCRIPT.FORK, player_level, game_level)
+	fork.begin_spawn(JAMMY_SCRIPT.SPAWN_SKY)
+	add_child(fork)
+	jammies.append(fork)
+	fork_spawned = true
+	_play_sound_effect(SOUND_LEVEL_UP)
+
+
+func _constrain_player_to_bank(previous_position: Vector2) -> void:
+	if bank_lasers_disabled:
+		return
+	var bank_bounds := BANK_ENTRY_BOUNDS
+	bank_bounds.position += bank_position
+	if bank_bounds.has_point(player.position) and not bank_bounds.has_point(previous_position):
+		player.position = previous_position
+
+
 func _move_jammies(delta: float) -> void:
 	for index in range(jammies.size() - 1, -1, -1):
 		var jammy = jammies[index]
@@ -835,7 +956,7 @@ func _check_collisions() -> void:
 		var laser_end: Vector2 = pulse.position + laser_direction * 280.0
 		for jammy_index in range(jammies.size() - 1, -1, -1):
 			var jammy = jammies[jammy_index]
-			if jammy.is_going_home or (pulse.is_flame and jammy in pulse.hit_jammies):
+			if jammy.is_going_home or ((pulse.is_flame or pulse.is_laser) and jammy in pulse.hit_jammies):
 				continue
 
 			var target: Vector2 = jammy.position + Vector2(0.0, -23.0)
@@ -850,19 +971,22 @@ func _check_collisions() -> void:
 			if not hit:
 				continue
 
-			if pulse.is_flame:
+			if pulse.is_flame or pulse.is_laser:
 				pulse.hit_jammies.append(jammy)
 			else:
-				if not pulse.is_laser:
-					pulse.queue_free()
-					pulse_shots.remove_at(pulse_index)
+				pulse.queue_free()
+				pulse_shots.remove_at(pulse_index)
 			jammy.take_hit(pulse.damage)
 			if jammy.health <= 0.0:
+				var defeated_fork: bool = jammy.variant_type == JAMMY_SCRIPT.FORK
 				_play_sound_effect(SOUND_JAMMY_DISSOLVE, -8.0)
 				jammy.send_home()
 				_show_experience_popup(jammy.position, jammy.experience_reward)
 				score += 1
 				_award_kill_experience(jammy.experience_reward)
+				if defeated_fork:
+					_complete_game()
+					return
 			else:
 				_play_sound_effect(SOUND_JAMMY_HIT, -12.0)
 			if not pulse.is_laser and not pulse.is_flame:
@@ -957,6 +1081,7 @@ func _gear_level_for_player() -> int:
 
 func _update_gear_status() -> void:
 	var gear_level := _gear_level_for_player()
+	var previous_gear_level: int = player.gear_level
 	player.set_gear_level(gear_level)
 	if gear_level == MAX_GEAR_LEVEL:
 		gear_label.text = "GEAR 5 — FULL SPOON FORM"
@@ -967,6 +1092,8 @@ func _update_gear_status() -> void:
 	gear_label.add_theme_color_override(
 		"font_color", Color(0.38, 0.94, 1.0) if gear_level >= 2 else Color(0.72, 0.8, 0.9)
 	)
+	if gear_level >= MAX_GEAR_LEVEL and previous_gear_level < MAX_GEAR_LEVEL and is_playing:
+		_spawn_fork_boss_if_ready()
 
 
 func _update_score_label() -> void:
